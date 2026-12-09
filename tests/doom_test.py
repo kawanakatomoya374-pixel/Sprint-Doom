@@ -15,7 +15,7 @@ if os.path.exists(fsimg): os.remove(fsimg)
 tool("mkfs", str(size)); tool("put", WAD, "/doom.wad")
 for f in (ser, mon):
     if os.path.exists(f): os.remove(f)
-q = subprocess.Popen(["qemu-system-x86_64", "-m", "512", "-smp", "2", "-drive", "format=raw,file=" + IMG + ",if=ide,index=0",
+q = subprocess.Popen(["qemu-system-x86_64", "-m", "256", "-smp", "2", "-drive", "format=raw,file=" + IMG + ",if=ide,index=0",
                       "-drive", "format=raw,file=" + fsimg + ",if=ide,index=1", "-display", "none", "-vga", "std", "-no-reboot",
                       "-audiodev", "wav,id=snd0,path=" + os.path.join(OUT, "doom.wav"), "-device", "AC97,audiodev=snd0",
                       "-serial", "file:" + ser, "-monitor", "unix:" + mon + ",server,nowait"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
