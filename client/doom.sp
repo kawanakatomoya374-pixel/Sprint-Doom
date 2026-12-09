@@ -11,6 +11,8 @@ import doom_level as level
 import doom_render as render
 import doom_info as info
 import doom_game as game
+import doom_hud as hudm
+import doom_view as view
 import io
 import ipc
 import math
@@ -46,6 +48,7 @@ lvl.load(w, d, "E1M1")
 let rnd = render.Renderer(d)
 rnd.set_level(lvl)
 let g = game.Game(lvl, d)
+let hud = hudm.Hud(d, rnd.fb)
 log("level ready in " .. to_string(psys.ms() - t0) .. " ms, " .. to_string(reader.bytes_read) .. " bytes read from the WAD")
 
 let conn = guiclient.connect()
@@ -131,18 +134,29 @@ while running:
         cmd.side = side
         cmd.turn = turn
         cmd.use = keys["57"] == true or keys["18"] == true
+        cmd.fire = keys["29"] == true or keys["45"] == true
+        cmd.weapon = 0
+        for wk in range(2, 9):
+            if keys[to_string(wk)] == true:
+                cmd.weapon = wk - 1
         g.tick(cmd)
         run_ticks += 1
     if now - last_tic >= 28 * 4:
         last_tic = now
     let p = g.player
-    rnd.render(p.x, p.y, g.viewz, p.angle)
-    rnd.draw_things(g.things, info.SPRNAMES)
+    view.draw_frame(g, rnd, hud)
     present()
+    if g.restart:
+        lvl = level.Level()
+        lvl.load(w, d, "E1M1")
+        rnd.set_level(lvl)
+        g = game.Game(lvl, d)
+        p = g.player
+        log("restart")
     frames += 1
     fps_n += 1
     if now - fps_t >= 2000:
-        log("fps " .. to_string(fps_n * 1000 // (now - fps_t)) .. " tics " .. to_string(run_ticks) .. " pos " .. to_string(math.floor(p.x)) .. "," .. to_string(math.floor(p.y)) .. " ang " .. to_string(math.floor(p.angle * 100)))
+        log("fps " .. to_string(fps_n * 1000 // (now - fps_t)) .. " tics " .. to_string(run_ticks) .. " pos " .. to_string(math.floor(p.x)) .. "," .. to_string(math.floor(p.y)) .. " ang " .. to_string(math.floor(p.angle * 100)) .. " hp " .. to_string(p.health) .. " ammo " .. to_string(g.pl.ammo[0]) .. " kills " .. to_string(g.pl.kills))
         fps_n = 0
         fps_t = now
     let spent = psys.ms() - now

@@ -51,7 +51,7 @@ try:
     check(wait_for("[doom] level ready", 240), "E1M1 loaded from the WAD (textures, flats, sprites)")
     check(wait_for("[doom] fps", 120), "the client draws frames")
     shot("a0")
-    for k, n in (("up", 40), ("right", 12), ("up", 40), ("spc", 2)):
+    for k, n in (("up", 40), ("right", 12), ("up", 40), ("spc", 2), ("ctrl", 6)):
         cmd("sendkey " + k)
         for _ in range(n - 1): cmd("sendkey " + k)
     shot("a1")
@@ -61,6 +61,8 @@ try:
     print("fps samples:", fps)
     pos = re.findall(r"pos (-?\d+),(-?\d+) ang (\d+)", log())
     check(len(set(pos)) > 3 and pos[-1][:2] != pos[0][:2], "keys sent through the monitor move and turn the player")
+    ammo = re.findall(r"ammo (\d+)", log())
+    check(len(ammo) > 1 and int(ammo[-1]) < 50, "ctrl fires the pistol (ammo goes down)")
     check(bool(fps) and max(map(int, fps)) >= 5, "at least 5 frames a second under QEMU (no KVM)")
 finally:
     if s: 

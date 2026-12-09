@@ -4,6 +4,8 @@ import math
 import typed
 import doom_level as level
 import doom_info as info
+import doom_ai as ai
+import doom_weapon as weapon
 
 export const TICRATE = 35
 const PLAYERRADIUS = 16.0
@@ -36,6 +38,13 @@ export class Mobj:
     let floorz = 0.0
     let ceilz = 0.0
     let ref = nil
+    let target = nil
+    let reactiontime = 0
+    let movedir = 8
+    let movecount = 0
+    let threshold = 0
+    let tracer = nil
+    let removed = false
     func init(self):
         pass
 
@@ -55,6 +64,7 @@ export class Cmd:
     let turn = 0.0       # radians this tic
     let use = false
     let fire = false
+    let weapon = 0       # 1..7: a weapon key was pressed
 
 export class Game:
     let lvl = nil
@@ -67,23 +77,51 @@ export class Game:
     let tic = 0
     let message = ""
     let adj = nil        # sector -> list of neighbouring sectors
+    let pl = nil         # the player's stats (ammo, weapons, ...)
+    let cmd = nil
+    let seed = 12345
+    let snd = nil        # noise: the thing that made it, per sector
+    let snd_vc = nil
+    let snd_blocks = nil
+    let vc = 0
+    let sec_lines = nil
+    let blockline = -1
+    let extralight = 0
+    let dead_tics = 0
+    let restart = false
+    let kills_total = 0
+    let items_total = 0
 
     func init(self, lvl, dat):
         self.lvl = lvl
         self.dat = dat
         self.things = []
         self.doors = []
+        self.pl = weapon.Player()
+        self.cmd = Cmd()
         self.build_adjacency()
+        self.snd = []
+        self.snd_vc = []
+        self.snd_blocks = []
+        for i in range(lvl.nsecs):
+            self.snd.append(nil)
+            self.snd_vc.append(0)
+            self.snd_blocks.append(0)
         self.spawn_things()
 
     func build_adjacency(self):
         let lvl = self.lvl
         self.adj = []
+        self.sec_lines = []
         for i in range(lvl.nsecs):
             self.adj.append([])
+            self.sec_lines.append([])
         for i in range(lvl.nlines):
             if lvl.ld_s1[i] < 0 or lvl.ld_s0[i] < 0:
                 continue
+            self.sec_lines[lvl.sd_sec[lvl.ld_s0[i]]].append(i)
+            if lvl.sd_sec[lvl.ld_s1[i]] != lvl.sd_sec[lvl.ld_s0[i]]:
+                self.sec_lines[lvl.sd_sec[lvl.ld_s1[i]]].append(i)
             let a = lvl.sd_sec[lvl.ld_s0[i]]
             let b = lvl.sd_sec[lvl.ld_s1[i]]
             if a != b:
@@ -112,7 +150,15 @@ export class Game:
             # skill / multiplayer flags: show everything for skill 3 (bit 4 = "hurt me plenty" and above), not "multiplayer only"
             if (th[4] & 16) != 0 or (th[4] & 4) == 0:
                 continue
-            self.spawn_mobj(th[0] + 0.0, th[1] + 0.0, mt, th[2] * PI2 / 360.0)
+            let m = self.spawn_mobj(th[0] + 0.0, th[1] + 0.0, mt, th[2] * PI2 / 360.0)
+            if m.tics > 0:
+                m.tics = 1 + self.rnd() % m.tics
+            if (th[4] & 8) != 0:
+                m.flags = m.flags | info.MF_AMBUSH
+            if (m.flags & info.MF_COUNTKILL) != 0:
+                self.kills_total = self.kills_total + 1
+            if (m.flags & info.MF_COUNTITEM) != 0:
+                self.items_total = self.items_total + 1
 
     func spawn_mobj(self, x, y, mt, ang):
         let m = Mobj()
@@ -128,6 +174,7 @@ export class Game:
         m.height = info.MI_HEIGHT[mt] + 0.0
         m.flags = info.MI_FLAGS[mt]
         m.health = info.MI_SPAWNHEALTH[mt]
+        m.reactiontime = info.MI_REACTIONTIME[mt]
         m.sec = self.lvl.point_sector(x, y)
         m.floorz = self.lvl.sec_floor[m.sec]
         m.ceilz = self.lvl.sec_ceil[m.sec]
@@ -151,8 +198,11 @@ export class Game:
         p.z = p.floorz
         p.health = 100
         p.sprite = -1          # the player is not drawn from its own eyes
+        p.flags = info.MF_SOLID | info.MF_SHOOTABLE | info.MF_DROPOFF | info.MF_PICKUP
+        p.type = info.MT_PLAYER
         self.player = p
         self.viewz = p.z + VIEWHEIGHT
+        weapon.start_weapons(self)
 
     # ---- collision (P_CheckPosition, simplified: the lines near the box decide; the floor is that of the sector at the new centre) ----
     func try_move(self, p, nx, ny):
@@ -166,7 +216,19 @@ export class Game:
         let vy = lvl.vy
         let openbottom = -1.0e9
         let opentop = 1.0e9
-        let dropoff = 1.0e9
+        let missile = (p.flags & info.MF_MISSILE) != 0
+        self.blockline = -1
+        # solid things in the way (a missile is stopped by them in missile_move instead)
+        if not missile and (p.flags & info.MF_SOLID) != 0:
+            if p != self.player and (self.player.flags & info.MF_SOLID) != 0:
+                let q = self.player
+                if math.abs(nx - q.x) < r + q.radius and math.abs(ny - q.y) < r + q.radius:
+                    return false
+            for t in self.things:
+                if t == p or (t.flags & info.MF_SOLID) == 0 or t.removed:
+                    continue
+                if math.abs(nx - t.x) < r + t.radius and math.abs(ny - t.y) < r + t.radius:
+                    return false
         for i in range(lvl.nlines):
             let a = lvl.ld_v1[i]
             let b = lvl.ld_v2[i]
@@ -195,8 +257,16 @@ export class Game:
             if (s0 > 0.0 and s1 > 0.0 and s2 > 0.0 and s3 > 0.0) or (s0 < 0.0 and s1 < 0.0 and s2 < 0.0 and s3 < 0.0):
                 continue
             if lvl.ld_s1[i] < 0:
+                self.blockline = i
                 return false
-            if (lvl.ld_flags[i] & 1) != 0:
+            if (lvl.ld_flags[i] & 1) != 0 and not missile:
+                self.blockline = i
+                return false
+            if (lvl.ld_flags[i] & 1) != 0 and missile:
+                self.blockline = i
+                return false
+            if (lvl.ld_flags[i] & level.ML_BLOCKMONSTERS) != 0 and p != self.player and not missile:
+                self.blockline = i
                 return false
             let fs = lvl.sd_sec[lvl.ld_s0[i]]
             let bs = lvl.sd_sec[lvl.ld_s1[i]]
@@ -219,9 +289,11 @@ export class Game:
             cz = opentop
         if cz - fz < p.height:
             return false
-        if fz - p.z > MAXSTEP:
+        if fz - p.z > MAXSTEP and not missile:
             return false
-        if cz - p.z < p.height:
+        if cz - p.z < p.height and (p.flags & info.MF_FLOAT) == 0:
+            return false
+        if p != self.player and not missile and (p.flags & (info.MF_DROPOFF | info.MF_FLOAT)) == 0 and p.floorz - fz > MAXSTEP and p.health > 0:
             return false
         p.x = nx
         p.y = ny
@@ -344,8 +416,259 @@ export class Game:
                 live.append(d)
         self.doors = live
 
+    # ---- random numbers (0..255) ----
+    func rnd(self):
+        self.seed = (self.seed * 1103515245 + 12345) & 2147483647
+        return (self.seed >> 16) & 255
+
+    # ---- the state machine of a thing (P_SetMobjState) ----
+    func set_state(self, m, st):
+        while true:
+            if st == 0:
+                m.state = 0
+                m.removed = true
+                m.hidden = true
+                m.sprite = -1
+                return false
+            m.state = st
+            m.tics = info.ST_TICS[st]
+            m.sprite = info.ST_SPRITE[st]
+            m.frame = info.ST_FRAME[st]
+            let act = info.ST_ACTION[st]
+            let nxt = info.ST_NEXT[st]
+            if act != 0:
+                self.run_action(m, info.ACTIONS[act])
+                if m.state == 0:
+                    return false
+                nxt = info.ST_NEXT[m.state]
+            if m.tics != 0:
+                return true
+            st = nxt
+
+    func run_action(self, m, name):
+        if name == "A_BFGSpray":
+            weapon.bfg_spray(self, m)
+        else:
+            ai.run_action(self, m, name)
+
+    func boss_death(self, m):
+        pass
+
+    func missile_ok(self, m):
+        return self.try_move(m, m.x, m.y)
+
+    # a missile moves in short steps; it explodes on a thing, a wall, the floor or the ceiling
+    func missile_move(self, m):
+        let n = math.ceil(math.max(math.abs(m.mx), math.abs(m.my)) / 8.0)
+        if n < 1:
+            n = 1
+        let sx = m.mx / n
+        let sy = m.my / n
+        let sz = m.mz / n
+        let shooter = m.target
+        for k in range(n):
+            let nx = m.x + sx
+            let ny = m.y + sy
+            let cand = [self.player]
+            for t in self.things:
+                cand.append(t)
+            for t in cand:
+                if t == shooter or (t.flags & info.MF_SHOOTABLE) == 0 or t.health <= 0 or t.removed:
+                    continue
+                if shooter != nil and shooter.type == t.type and t != self.player:
+                    continue
+                let rr = m.radius + t.radius
+                if math.abs(nx - t.x) >= rr or math.abs(ny - t.y) >= rr:
+                    continue
+                if m.z > t.z + t.height or m.z + m.height < t.z:
+                    continue
+                let dmg = ((self.rnd() % 8) + 1) * info.MI_DAMAGE[m.type]
+                ai.damage_mobj(self, t, m, shooter, dmg)
+                ai.missile_explode(self, m)
+                return nil
+            if not self.try_move(m, nx, ny):
+                ai.missile_explode(self, m)
+                return nil
+            m.z = m.z + sz
+            if m.z <= m.floorz:
+                m.z = m.floorz
+                ai.missile_explode(self, m)
+                return nil
+            if m.z + m.height > m.ceilz:
+                ai.missile_explode(self, m)
+                return nil
+
+    func skull_move(self, m):
+        let nx = m.x + m.mx
+        let ny = m.y + m.my
+        let cand = [self.player]
+        for t in self.things:
+            cand.append(t)
+        for t in cand:
+            if t == m or (t.flags & info.MF_SHOOTABLE) == 0 or t.health <= 0 or t.removed:
+                continue
+            let rr = m.radius + t.radius
+            if math.abs(nx - t.x) >= rr or math.abs(ny - t.y) >= rr:
+                continue
+            ai.damage_mobj(self, t, m, m, ((self.rnd() % 8) + 1) * info.MI_DAMAGE[m.type])
+            m.flags = m.flags & ~info.MF_SKULLFLY
+            m.mx = 0.0
+            m.my = 0.0
+            m.mz = 0.0
+            self.set_state(m, info.MI_SPAWNSTATE[m.type])
+            return nil
+        if not self.try_move(m, nx, ny):
+            m.flags = m.flags & ~info.MF_SKULLFLY
+            m.mx = 0.0
+            m.my = 0.0
+            m.mz = 0.0
+            self.set_state(m, info.MI_SPAWNSTATE[m.type])
+            return nil
+        m.z = m.z + m.mz
+        if m.z < m.floorz:
+            m.z = m.floorz
+        if m.z + m.height > m.ceilz:
+            m.z = m.ceilz - m.height
+
+    # a thing with momentum: knocked back, thrown by an explosion, a falling item
+    func xy_move(self, m):
+        if (m.flags & info.MF_MISSILE) != 0:
+            self.missile_move(m)
+            return nil
+        if (m.flags & info.MF_SKULLFLY) != 0:
+            self.skull_move(m)
+            return nil
+        if m.mx < 0.0625 and m.mx > -0.0625 and m.my < 0.0625 and m.my > -0.0625:
+            m.mx = 0.0
+            m.my = 0.0
+            return nil
+        let ox = m.x
+        let oy = m.y
+        if not self.try_move(m, m.x + m.mx, m.y + m.my):
+            if not self.try_move(m, m.x + m.mx, m.y):
+                if not self.try_move(m, m.x, m.y + m.my):
+                    m.mx = 0.0
+                    m.my = 0.0
+        if m.z <= m.floorz:
+            m.mx = m.mx * FRICTION
+            m.my = m.my * FRICTION
+
+    func z_move(self, m):
+        let lvl = self.lvl
+        if (m.flags & (info.MF_SHOOTABLE | info.MF_CORPSE | info.MF_SPECIAL)) != 0:
+            m.floorz = lvl.sec_floor[m.sec]
+            m.ceilz = lvl.sec_ceil[m.sec]
+        if (m.flags & info.MF_MISSILE) != 0:
+            return nil
+        if (m.flags & info.MF_FLOAT) != 0 and m.target != nil and (m.flags & info.MF_SKULLFLY) == 0 and (m.flags & info.MF_INFLOAT) == 0 and m.health > 0:
+            let dist = ai.dist(m, m.target)
+            let delta = m.target.z + m.height * 0.5 - (m.z + m.height * 0.5)
+            if dist < 700.0 and dist > 1.0:
+                if delta < -4.0:
+                    m.z = m.z - 4.0
+                elif delta > 4.0:
+                    m.z = m.z + 4.0
+        if (m.flags & info.MF_SKULLFLY) != 0:
+            return nil
+        if m.z < m.floorz:
+            m.z = m.floorz
+            m.mz = 0.0
+        elif m.z > m.floorz and (m.flags & info.MF_NOGRAVITY) == 0:
+            m.mz = m.mz - 1.0
+            m.z = m.z + m.mz
+            if m.z <= m.floorz:
+                m.z = m.floorz
+                m.mz = 0.0
+        elif m.mz != 0.0 and (m.flags & info.MF_NOGRAVITY) == 0:
+            m.z = m.z + m.mz
+            m.mz = m.mz * 0.5
+            if math.abs(m.mz) < 0.1:
+                m.mz = 0.0
+        if m.z + m.height > m.ceilz:
+            m.z = m.ceilz - m.height
+        if (m.flags & info.MF_FLOAT) != 0 and m.z < m.floorz:
+            m.z = m.floorz
+
+    func mobj_think(self, m):
+        if m.mx != 0.0 or m.my != 0.0 or (m.flags & (info.MF_MISSILE | info.MF_SKULLFLY)) != 0:
+            self.xy_move(m)
+            if m.removed:
+                return nil
+        if m.z != m.floorz or m.mz != 0.0 or (m.flags & info.MF_FLOAT) != 0 or (m.flags & info.MF_SHOOTABLE) != 0:
+            self.z_move(m)
+        if m.tics != -1:
+            m.tics = m.tics - 1
+            if m.tics <= 0:
+                self.set_state(m, info.ST_NEXT[m.state])
+
+    # the player touches the items lying around
+    func pickups(self):
+        let p = self.player
+        for t in self.things:
+            if (t.flags & info.MF_SPECIAL) == 0 or t.removed:
+                continue
+            let rr = t.radius + p.radius
+            if math.abs(p.x - t.x) >= rr or math.abs(p.y - t.y) >= rr:
+                continue
+            if p.z > t.z + t.height or p.z + p.height < t.z:
+                continue
+            if weapon.touch_special(self, t):
+                t.removed = true
+                t.hidden = true
+                t.sprite = -1
+
     # ---- one tic (P_PlayerThink + P_Ticker) ----
     func tick(self, cmd):
+        self.cmd = cmd
+        let p = self.player
+        let pl = self.pl
+        if pl.dead:
+            self.death_think(cmd)
+        else:
+            self.player_think(cmd)
+        weapon.tick_weapons(self)
+        if not pl.dead:
+            self.pickups()
+            # a floor that hurts
+            let sp = self.lvl.sec_special[p.sec]
+            if sp != 0 and (self.tic & 31) == 0 and p.z <= p.floorz and pl.ironfeet == 0:
+                if sp == 5:
+                    ai.damage_mobj(self, p, nil, nil, 10)
+                elif sp == 7:
+                    ai.damage_mobj(self, p, nil, nil, 5)
+                elif sp == 16 or sp == 4:
+                    ai.damage_mobj(self, p, nil, nil, 20)
+        # the things (new ones spawned on the way run in this tic too)
+        let i = 0
+        while i < len(self.things):
+            let m = self.things[i]
+            if not m.removed:
+                self.mobj_think(m)
+            i = i + 1
+        if (self.tic & 15) == 0:
+            let live = []
+            for m in self.things:
+                if not m.removed:
+                    live.append(m)
+            self.things = live
+        self.tick_doors()
+        self.tic = self.tic + 1
+
+    func death_think(self, cmd):
+        let p = self.player
+        # slide to a stop, the eyes sink to the floor
+        self.slide_move(p)
+        p.mx = p.mx * FRICTION
+        p.my = p.my * FRICTION
+        if self.viewz > p.z + 6.0:
+            self.viewz = self.viewz - 1.0
+        if p.z > p.floorz:
+            p.z = p.floorz
+        self.dead_tics = self.dead_tics + 1
+        if cmd.use and self.dead_tics > 35:
+            self.restart = true
+
+    func player_think(self, cmd):
         let p = self.player
         p.angle = p.angle + cmd.turn
         if p.angle >= PI2:
@@ -386,5 +709,3 @@ export class Game:
             self.viewz = p.ceilz - 4.0
         if cmd.use:
             self.use_lines(p)
-        self.tick_doors()
-        self.tic = self.tic + 1

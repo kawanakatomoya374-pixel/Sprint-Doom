@@ -7,10 +7,11 @@ import doom_level as level
 
 export const SW = 320
 export const SH = 200
+export const VH = 168       # the 3D view: the status bar takes the rest
 const NEAR = 1.0
 const FOCAL = 160.0
 const CX = 160.0
-const CY = 100.0
+const CY = 84.0
 
 export class Renderer:
     let fb = nil
@@ -114,7 +115,7 @@ export class Renderer:
             colx[i] = self.fx + self.rx * k
             coly[i] = self.fy + self.ry * k
         self.ceilclip.fill(-1)
-        self.floorclip.fill(SH)
+        self.floorclip.fill(VH)
         self.filled.fill(0)
         self.left = SW
         self.zb.fill(1.0e9)
@@ -430,7 +431,7 @@ export class Renderer:
                             zb[p] = depth
                         row = row + iscale
                         p = p + SW
-                ceilclip[x] = SH
+                ceilclip[x] = VH
                 floorclip[x] = -1
             else:
                 if has_top:
@@ -590,8 +591,8 @@ export class Renderer:
         let ye = -math.floor(0.5 - ybot) - 1
         if ys < 0:
             ys = 0
-        if ye > SH - 1:
-            ye = SH - 1
+        if ye > VH - 1:
+            ye = VH - 1
         if xs > xe or ys > ye:
             return
         let fb = self.fb
@@ -629,3 +630,44 @@ export class Renderer:
                             fb[q] = cmapd[rowoff + c]
                 row = row + inv
                 q = q + SW
+
+    # the weapon sprite (and its flash) at (sx, sy) of the 320x200 screen: no depth test, lit by its sector (or full bright)
+    func draw_psp(self, name, frame, sx, sy, sec, fullbright):
+        let frames = self.dat.sprframes[name]
+        if frames == nil:
+            return nil
+        let fr = frames[frame & 31]
+        let lump = fr[0][0]
+        if lump < 0:
+            return nil
+        let p = self.dat.patch(lump)
+        let flip = fr[1][0]
+        let left = p.left
+        if flip:
+            left = p.width - p.left
+        let x1 = math.floor(sx - left)
+        let y1 = math.floor(CY - 100.0 + sy - p.top)
+        let rowoff = 0
+        if not fullbright and (frame & 32768) == 0:
+            rowoff = self.wlight[self.light_num(sec) * 48 + 47]
+        if self.fixed >= 0:
+            rowoff = self.fixed * 256
+        let fb = self.fb
+        let cmapd = self.cmap
+        let h = p.height
+        let cols = p.cols
+        for cx in range(p.width):
+            let x = x1 + cx
+            if x < 0 or x >= SW:
+                continue
+            let u = cx
+            if flip:
+                u = p.width - 1 - cx
+            let base = u * h
+            for cy in range(h):
+                let y = y1 + cy
+                if y < 0 or y >= VH:
+                    continue
+                let c = cols[base + cy]
+                if c >= 0:
+                    fb[y * SW + x] = cmapd[rowoff + c]
