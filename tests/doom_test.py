@@ -59,7 +59,7 @@ try:
         for _ in range(4):
             cmd("sendkey " + k + " 400"); time.sleep(0.6)
     shot("a1")
-    time.sleep(3)
+    time.sleep(float(os.environ.get("DOOM_SOAK", "3")))   # DOOM_SOAK=300 keeps the game running to watch the memory heartbeat
     shot("a2")
     fps = re.findall(r"\[doom\] fps (\d+)", log())
     print("fps samples:", fps)
