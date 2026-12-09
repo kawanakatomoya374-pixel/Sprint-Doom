@@ -13,6 +13,7 @@ import doom_info as info
 import doom_game as game
 import doom_hud as hudm
 import doom_view as view
+import doom_play as play
 import io
 import ipc
 import math
@@ -43,12 +44,10 @@ let reader = FsReader(fsc, WADPATH)
 let w = wad.Wad(reader)
 log("WAD: " .. to_string(w.n) .. " lumps")
 let d = data.Data(w)
-let lvl = level.Level()
-lvl.load(w, d, "E1M1")
 let rnd = render.Renderer(d)
-rnd.set_level(lvl)
-let g = game.Game(lvl, d)
 let hud = hudm.Hud(d, rnd.fb)
+let ses = play.Session(w, d, rnd, hud)
+ses.load("E1M1", nil)
 log("level ready in " .. to_string(psys.ms() - t0) .. " ms, " .. to_string(reader.bytes_read) .. " bytes read from the WAD")
 
 let conn = guiclient.connect()
@@ -142,21 +141,15 @@ while running:
         for wk in range(2, 9):
             if keys[to_string(wk)] == true or tap[to_string(wk)] == true:
                 cmd.weapon = wk - 1
-        g.tick(cmd)
+        ses.tick(cmd)
         run_ticks += 1
         tap = {}
     if now - last_tic >= 28 * 4:
         last_tic = now
+    let g = ses.g
     let p = g.player
-    view.draw_frame(g, rnd, hud)
+    ses.draw()
     present()
-    if g.restart:
-        lvl = level.Level()
-        lvl.load(w, d, "E1M1")
-        rnd.set_level(lvl)
-        g = game.Game(lvl, d)
-        p = g.player
-        log("restart")
     frames += 1
     fps_n += 1
     if now - fps_t >= 2000:

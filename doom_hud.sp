@@ -57,7 +57,7 @@ export class Hud:
         self.faces["STFDEAD0"] = self.get("STFDEAD0")
         self.font = []
         for c in range(33, 96):
-            let nm = "STCFN" .. (("00" .. to_string(c)) if c < 100 else to_string(c))
+            let nm = "STCFN" .. (("0" .. to_string(c)) if c < 100 else to_string(c))
             self.font.append(self.get(nm))
 
     func get(self, name):

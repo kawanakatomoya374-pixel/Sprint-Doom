@@ -52,6 +52,7 @@ export func ray_block(g, x1, y1, z1, x2, y2, z2):
             continue
         if lvl.ld_s1[i] < 0:
             best = t
+            g.hitline = i
             continue
         let fs = lvl.sd_sec[lvl.ld_s0[i]]
         let bs = lvl.sd_sec[lvl.ld_s1[i]]
@@ -64,6 +65,7 @@ export func ray_block(g, x1, y1, z1, x2, y2, z2):
         let z = z1 + (z2 - z1) * t
         if top <= bot or z > top or z < bot:
             best = t
+            g.hitline = i
     return best
 
 export func check_sight(g, a, b):
@@ -396,6 +398,9 @@ func spawn_effect(g, mt, x, y, z):
         e.tics = 1
     return e
 
+func lvl_special(g, li):
+    return g.lvl.ld_special[li]
+
 # a bullet: damage the first thing along the ray, or leave a puff on the wall
 export func line_attack(g, shooter, ang, range, slope, damage):
     let sz = shooter.z + shooter.height * 0.5 + 8.0
@@ -440,6 +445,9 @@ export func line_attack(g, shooter, ang, range, slope, damage):
                 g.set_state(bl, info.S_BLOOD3)
         damage_mobj(g, best, shooter, shooter, damage)
     elif tw < 1.0:
+        let hl = g.hitline
+        if hl >= 0 and lvl_special(g, hl) != 0:
+            g.shot_line(shooter, hl)
         let hx = shooter.x + dx * (wallrange - 4.0)
         let hy = shooter.y + dy * (wallrange - 4.0)
         let hz = sz + slope * wallrange + (g.rnd() - g.rnd()) * 0.03

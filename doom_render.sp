@@ -82,9 +82,9 @@ export class Renderer:
                     lv = 31
                 self.zlight[i * 128 + j] = lv * 256
 
-    func set_level(self, lvl):
+    func set_level(self, lvl, sky):
         self.lvl = lvl
-        let st = self.dat.texnum("SKY1")
+        let st = self.dat.texnum(sky)
         if st >= 0:
             let t = self.dat.texture(st)
             self.sky_cols = t.cols

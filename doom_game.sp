@@ -6,6 +6,7 @@ import doom_level as level
 import doom_info as info
 import doom_ai as ai
 import doom_weapon as weapon
+import doom_spec as spec
 
 export const TICRATE = 35
 const PLAYERRADIUS = 16.0
@@ -48,16 +49,6 @@ export class Mobj:
     func init(self):
         pass
 
-# an active door
-class Door:
-    let sec = 0
-    let dir = 1          # 1 opening, -1 closing, 0 waiting
-    let top = 0.0
-    let speed = 2.0
-    let wait = 150
-    let count = 0
-    let done = false
-
 export class Cmd:
     let forward = 0      # -50 .. 50
     let side = 0
@@ -73,7 +64,18 @@ export class Game:
     let player = nil
     let viewz = 0.0
     let bob = 0.0
-    let doors = nil
+    let movers = nil
+    let active = nil       # sector -> the mover that owns it
+    let moved = nil        # sectors whose heights changed in this tic
+    let walk_lines = nil
+    let sw_pair = nil
+    let flat_next = nil
+    let wall_next = nil
+    let anim_sides = nil
+    let exit_level = 0     # 1 normal exit, 2 secret exit
+    let secrets_total = 0
+    let hitline = -1
+    let dat_ref = nil
     let tic = 0
     let message = ""
     let adj = nil        # sector -> list of neighbouring sectors
@@ -96,7 +98,8 @@ export class Game:
         self.lvl = lvl
         self.dat = dat
         self.things = []
-        self.doors = []
+        self.movers = []
+        self.moved = {}
         self.pl = weapon.Player()
         self.cmd = Cmd()
         self.build_adjacency()
@@ -108,6 +111,8 @@ export class Game:
             self.snd_vc.append(0)
             self.snd_blocks.append(0)
         self.spawn_things()
+        spec.spawn_specials(self)
+        spec.init_anims(self)
 
     func build_adjacency(self):
         let lvl = self.lvl
@@ -355,66 +360,43 @@ export class Game:
         if best >= 0:
             self.use_special(p, best)
 
-    func use_special(self, p, line):
-        let lvl = self.lvl
-        let sp = lvl.ld_special[line]
-        let back = lvl.ld_s1[line]
-        if sp == 1 or sp == 117 or sp == 31 or sp == 118:
-            # a door: the sector behind the line
-            if back < 0:
-                return nil
-            let sec = lvl.sd_sec[back]
-            for d in self.doors:
-                if d.sec == sec and not d.done:
-                    if sp == 1 or sp == 117:
-                        if d.dir == 1:
-                            d.dir = -1
-                        elif d.dir == -1 or d.dir == 0:
-                            d.dir = 1
-                    return nil
-            self.start_door(sec, sp == 31 or sp == 118, 8.0 if sp >= 117 else 2.0)
-        elif sp == 26 or sp == 27 or sp == 28 or sp == 32 or sp == 33 or sp == 34:
-            self.message = "You need a key to open this door"
+    func use_special(self, mo, line):
+        return spec.activate(self, line, mo, 0)
 
-    func start_door(self, sec, stay, speed):
-        let lvl = self.lvl
-        let d = Door()
-        d.sec = sec
-        d.speed = speed
-        d.top = 1.0e9
-        for n in self.adj[sec]:
-            if lvl.sec_ceil[n] < d.top:
-                d.top = lvl.sec_ceil[n]
-        d.top = d.top - 4.0
-        if stay:
-            d.wait = -1
-        self.doors.append(d)
+    func shot_line(self, mo, line):
+        return spec.activate(self, line, mo, 2)
 
-    func tick_doors(self):
-        let lvl = self.lvl
-        let live = []
-        for d in self.doors:
-            if d.dir == 1:
-                lvl.sec_ceil[d.sec] = lvl.sec_ceil[d.sec] + d.speed
-                if lvl.sec_ceil[d.sec] >= d.top:
-                    lvl.sec_ceil[d.sec] = d.top
-                    if d.wait < 0:
-                        d.done = true
-                    else:
-                        d.dir = 0
-                        d.count = d.wait
-            elif d.dir == 0:
-                d.count = d.count - 1
-                if d.count <= 0:
-                    d.dir = -1
-            else:
-                lvl.sec_ceil[d.sec] = lvl.sec_ceil[d.sec] - d.speed
-                if lvl.sec_ceil[d.sec] <= lvl.sec_floor[d.sec]:
-                    lvl.sec_ceil[d.sec] = lvl.sec_floor[d.sec]
-                    d.done = true
-            if not d.done:
-                live.append(d)
-        self.doors = live
+    # things standing in a sector that cannot fit in its gap (a closing door, a rising floor)
+    func tallest_in(self, sec):
+        let h = 0.0
+        for t in self.things:
+            if t.sec == sec and (t.flags & info.MF_SOLID) != 0 and not t.removed and t.height > h:
+                h = t.height
+        let p = self.player
+        if p.sec == sec and p.health > 0 and p.height > h:
+            h = p.height
+        return h
+
+    func blocked_in(self, sec):
+        let gap = self.lvl.sec_ceil[sec] - self.lvl.sec_floor[sec]
+        if gap < 0.0:
+            gap = 0.0
+        return self.tallest_in(sec) > gap
+
+    func crush_in(self, sec, dmg):
+        let gap = self.lvl.sec_ceil[sec] - self.lvl.sec_floor[sec]
+        for t in self.things:
+            if t.sec != sec or t.removed or t.height <= gap:
+                continue
+            if (t.flags & info.MF_SHOOTABLE) != 0 and t.health > 0:
+                ai.damage_mobj(self, t, nil, nil, dmg)
+            elif (t.flags & info.MF_CORPSE) != 0:
+                t.height = 0.0
+                t.radius = 0.0
+                t.flags = t.flags & ~info.MF_SOLID
+        let p = self.player
+        if p.sec == sec and p.health > 0 and p.height > gap:
+            ai.damage_mobj(self, p, nil, nil, dmg)
 
     # ---- random numbers (0..255) ----
     func rnd(self):
@@ -651,8 +633,41 @@ export class Game:
                 if not m.removed:
                     live.append(m)
             self.things = live
-        self.tick_doors()
+        self.moved = {}
+        spec.tick_movers(self)
+        spec.tick_anims(self)
+        self.refresh_moved()
+        if self.lvl.sec_special[p.sec] == 9 and not pl.dead:
+            self.lvl.sec_special[p.sec] = 0
+            pl.secrets = pl.secrets + 1
+            pl.message = "A secret is revealed!"
         self.tic = self.tic + 1
+
+    # the heights of a sector changed: what stands in it follows
+    func refresh_moved(self):
+        let lvl = self.lvl
+        let p = self.player
+        if self.moved[to_string(p.sec)] == true:
+            p.floorz = lvl.sec_floor[p.sec]
+            p.ceilz = lvl.sec_ceil[p.sec]
+            if p.z < p.floorz:
+                p.z = p.floorz
+            if p.z + p.height > p.ceilz and p.ceilz - p.floorz >= p.height:
+                p.z = p.ceilz - p.height
+
+    # the stats of the player of the level before (health, armor, weapons, ammo; the keys and powers stay behind)
+    func carry(self, old):
+        let a = old.pl
+        let b = self.pl
+        b.armor = a.armor
+        b.armortype = a.armortype
+        b.ammo = a.ammo
+        b.maxammo = a.maxammo
+        b.owned = a.owned
+        b.ready = a.ready
+        b.berserk = a.berserk
+        self.player.health = old.player.health
+        weapon.start_weapons(self)
 
     func death_think(self, cmd):
         let p = self.player
@@ -680,7 +695,11 @@ export class Game:
         let s = cmd.side / 32.0
         p.mx = p.mx + math.cos(p.angle) * f + math.sin(p.angle) * s
         p.my = p.my + math.sin(p.angle) * f - math.cos(p.angle) * s
+        let ox = p.x
+        let oy = p.y
         self.slide_move(p)
+        if p.x != ox or p.y != oy:
+            spec.cross_lines(self, p, ox, oy)
         p.mx = p.mx * FRICTION
         p.my = p.my * FRICTION
         if p.mx > -0.0625 and p.mx < 0.0625 and cmd.forward == 0 and cmd.side == 0:
