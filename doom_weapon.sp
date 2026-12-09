@@ -67,6 +67,7 @@ export class Player:
     let items = 0
     let secrets = 0
     let message = ""
+    let dbl = false          # baby and nightmare: double ammo
     let facecount = 0
     let faceindex = 0
     let lastattack = 0
@@ -380,6 +381,8 @@ func give_ammo(pl, at, clips, dropped):
         n = CLIPAMMO[at] // 2
     if dropped:
         n = n // 2
+    if pl.dbl:
+        n = n * 2
     pl.ammo[at] = pl.ammo[at] + n
     if pl.ammo[at] > pl.maxammo[at]:
         pl.ammo[at] = pl.maxammo[at]

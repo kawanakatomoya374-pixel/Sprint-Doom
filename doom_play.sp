@@ -2,6 +2,7 @@
 import doom_level as level
 import doom_game as game
 import doom_view as view
+import doom_menu as menu
 
 # the map reached by a secret exit is E?M9; leaving it returns to
 const RETURN_MAP = [0, 4, 6, 7, 3]
@@ -31,12 +32,18 @@ export class Session:
     let stats = nil
     let restarts = 0
     let snd = nil           # a doom_sound.Sound, or nil for a silent game
+    let menu = nil
+    let menu_open = false
+    let skill = 3
+    let volume_steps = 11
+    let quit = false
 
     func init(self, w, d, rnd, hud):
         self.w = w
         self.d = d
         self.rnd = rnd
         self.hud = hud
+        self.menu = menu.Menu(hud)
 
     # start a level; `old` is the Game whose player carries over (nil: a fresh start)
     func load(self, name, old):
@@ -44,12 +51,32 @@ export class Session:
         self.lvl = level.Level()
         self.lvl.load(self.w, self.d, name)
         self.rnd.set_level(self.lvl, "SKY" .. name.slice(1, 2))
-        self.g = game.Game(self.lvl, self.d)
+        self.g = game.Game(self.lvl, self.d, self.skill)
         if old != nil:
             self.g.carry(old)
         self.mode = "play"
 
+    func set_volume(self, v):
+        self.volume_steps = v
+        if self.snd != nil:
+            self.snd.volume = v / 15.0
+
     func tick(self, cmd):
+        if self.menu_open:
+            let r = self.menu.key(cmd.key, self)
+            if r == "close":
+                self.menu_open = false
+            elif r == "quit":
+                self.quit = true
+            elif r != nil:
+                self.skill = r[2]
+                self.menu_open = false
+                self.load("E" .. to_string(r[1]) .. "M1", nil)
+            return nil
+        if cmd.key == 1 and self.mode == "play":
+            self.menu_open = true
+            self.menu.open()
+            return nil
         if self.mode == "play":
             self.g.tick(cmd)
             self.flush_sounds()
@@ -86,6 +113,10 @@ export class Session:
     func draw(self):
         if self.mode == "play":
             view.draw_frame(self.g, self.rnd, self.hud)
+            if self.menu_open:
+                self.menu.draw()
+                if self.menu.screen == "options":
+                    self.menu.slider(self.volume_steps)
             return nil
         let hud = self.hud
         let l = self.d.w.find("INTERPIC")

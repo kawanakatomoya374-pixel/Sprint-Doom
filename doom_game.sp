@@ -56,6 +56,7 @@ export class Cmd:
     let use = false
     let fire = false
     let weapon = 0       # 1..7: a weapon key was pressed
+    let key = 0          # a menu key pressed in this tic (set-1 scan code, 0: none)
 
 export class Game:
     let lvl = nil
@@ -76,6 +77,7 @@ export class Game:
     let secrets_total = 0
     let hitline = -1
     let sndq = nil
+    let skill = 3        # 1 baby .. 5 nightmare
     let dat_ref = nil
     let tic = 0
     let message = ""
@@ -95,7 +97,8 @@ export class Game:
     let kills_total = 0
     let items_total = 0
 
-    func init(self, lvl, dat):
+    func init(self, lvl, dat, skill = 3):
+        self.skill = skill
         self.lvl = lvl
         self.dat = dat
         self.things = []
@@ -103,6 +106,7 @@ export class Game:
         self.moved = {}
         self.sndq = []
         self.pl = weapon.Player()
+        self.pl.dbl = skill == 1 or skill == 5
         self.cmd = Cmd()
         self.build_adjacency()
         self.snd = []
@@ -155,7 +159,8 @@ export class Game:
             if mt == nil:
                 continue
             # skill / multiplayer flags: show everything for skill 3 (bit 4 = "hurt me plenty" and above), not "multiplayer only"
-            if (th[4] & 16) != 0 or (th[4] & 4) == 0:
+            let sbit = 1 if self.skill <= 2 else (2 if self.skill == 3 else 4)
+            if (th[4] & 16) != 0 or (th[4] & sbit) == 0:
                 continue
             let m = self.spawn_mobj(th[0] + 0.0, th[1] + 0.0, mt, th[2] * PI2 / 360.0)
             if m.tics > 0:
@@ -440,8 +445,35 @@ export class Game:
         else:
             ai.run_action(self, m, name)
 
+    # when the last boss of the level is dead: the floors lower or the level ends (E1M8 barons, E2M8 cyberdemon, E3M8 spider, E4M6 and E4M8)
     func boss_death(self, m):
-        pass
+        let name = self.lvl.name
+        let ep = to_int(name.slice(1, 2))
+        let map = to_int(name.slice(3, 4))
+        let want = -1
+        if ep == 1 and map == 8:
+            want = info.MT_BRUISER
+        elif ep == 2 and map == 8:
+            want = info.MT_CYBORG
+        elif ep == 3 and map == 8:
+            want = info.MT_SPIDER
+        elif ep == 4 and map == 6:
+            want = info.MT_CYBORG
+        elif ep == 4 and map == 8:
+            want = info.MT_SPIDER
+        if want < 0 or m.type != want:
+            return nil
+        for t in self.things:
+            if t != m and t.type == want and t.health > 0 and not t.removed:
+                return nil
+        if self.player.health <= 0:
+            return nil
+        if (ep == 1 and map == 8) or (ep == 4 and map == 8):
+            spec.floors_tagged(self, 666, 3)
+        elif ep == 4 and map == 6:
+            spec.doors_tagged(self, 666, 1, 8.0)
+        else:
+            self.exit_level = 1
 
     func missile_ok(self, m):
         return self.try_move(m, m.x, m.y)

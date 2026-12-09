@@ -130,7 +130,7 @@ while running:
                 tap[to_string(e.code)] = true
         elif e.type == "close":
             running = false
-    if keys["1"] == true:
+    if ses.quit:
         running = false
     # 35 tics a second
     let now = psys.ms()
@@ -159,6 +159,15 @@ while running:
         cmd.turn = turn
         cmd.use = (keys["57"] == true or tap["57"] == true) or (keys["18"] == true or tap["18"] == true)
         cmd.fire = (keys["29"] == true or tap["29"] == true) or (keys["33"] == true or tap["33"] == true)
+        cmd.key = 0
+        for mk in ["1", "28", "328", "336", "331", "333", "21", "49"]:
+            if tap[mk] == true:
+                cmd.key = to_int(mk)
+                break
+        if ses.menu_open:
+            cmd.forward = 0
+            cmd.side = 0
+            cmd.turn = 0.0
         cmd.weapon = 0
         for wk in range(2, 9):
             if keys[to_string(wk)] == true or tap[to_string(wk)] == true:

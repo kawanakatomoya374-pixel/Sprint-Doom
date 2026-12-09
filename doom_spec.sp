@@ -192,6 +192,16 @@ export func trigger_of(sp):
         return -1
     return e[0]
 
+# the boss is dead: a floor (type as in spawn_floor) or a door of every sector with the tag
+export func floors_tagged(g, tag, typ):
+    for sec in tag_sectors(g, tag):
+        if not has_mover(g, sec):
+            spawn_floor(g, sec, typ, 1.0)
+
+export func doors_tagged(g, tag, typ, speed):
+    for sec in tag_sectors(g, tag):
+        door_activate(g, sec, typ, speed)
+
 # ---- the neighbours of a sector ----
 func lowest_adj_floor(g, sec):
     let lvl = g.lvl

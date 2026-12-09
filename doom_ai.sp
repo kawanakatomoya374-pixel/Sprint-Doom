@@ -616,6 +616,8 @@ export func damage_mobj(g, target, inflictor, source, damage):
     if isplayer:
         if g.pl.invuln > 0:
             return nil
+        if g.skill == 1:
+            damage = damage // 2
         if g.pl.armortype != 0:
             let saved = damage // 3
             if g.pl.armortype == 2:
@@ -679,6 +681,135 @@ export func kill_mobj(g, source, target):
         it.flags = it.flags | info.MF_DROPPED
         it.z = target.floorz
 
+
+# ---- the big ones ----
+func fat_attack(g, m, a1, a2):
+    face_target(g, m)
+    if m.target == nil:
+        return nil
+    m.angle = m.angle + a1
+    norm_angle(m)
+    spawn_missile(g, m, m.target, info.MT_FATSHOT)
+    let mo = spawn_missile(g, m, m.target, info.MT_FATSHOT)
+    let ang = m.angle + a2 - a1
+    mo.angle = ang
+    let sp = info.MI_SPEED[info.MT_FATSHOT] + 0.0
+    mo.mx = math.cos(ang) * sp
+    mo.my = math.sin(ang) * sp
+
+# a lost soul in front of a pain elemental
+func pain_shoot_skull(g, m, ang):
+    let d = m.radius + info.MI_RADIUS[info.MT_SKULL] + 4.0
+    let x = m.x + math.cos(ang) * d
+    let y = m.y + math.sin(ang) * d
+    let n = 0
+    for t in g.things:
+        if t.type == info.MT_SKULL and t.health > 0 and not t.removed:
+            n = n + 1
+    if n > 20:
+        return nil
+    let sk = g.spawn_mobj(x, y, info.MT_SKULL, ang)
+    sk.z = m.z + 8.0
+    if not g.try_move(sk, x, y):
+        damage_mobj(g, sk, m, m, 10000)
+        return nil
+    sk.target = m.target
+    a_skull_attack(g, sk)
+
+# the revenant's homing missile
+func a_tracer(g, m):
+    if (g.tic & 3) != 0:
+        return nil
+    let dest = m.tracer
+    if dest == nil or dest.health <= 0:
+        return nil
+    let exact = math.atan2(dest.y - m.y, dest.x - m.x)
+    let diff = exact - m.angle
+    while diff > PI:
+        diff = diff - PI2
+    while diff < -PI:
+        diff = diff + PI2
+    if diff > 0.2949:
+        diff = 0.2949
+    elif diff < -0.2949:
+        diff = -0.2949
+    m.angle = m.angle + diff
+    let sp = info.MI_SPEED[m.type] + 0.0
+    m.mx = math.cos(m.angle) * sp
+    m.my = math.sin(m.angle) * sp
+    let d = dist(m, dest) / sp
+    if d < 1.0:
+        d = 1.0
+    let slope = (dest.z + 40.0 - m.z) / d
+    if slope < m.mz:
+        m.mz = m.mz - 0.25
+    else:
+        m.mz = m.mz + 0.25
+
+# the arch-vile: walks like the others, and raises the dead in front of it
+func a_vile_chase(g, m):
+    if m.movedir < 8:
+        let want = m.movedir * PI / 4.0
+        m.angle = want
+        let sp = info.MI_SPEED[m.type] + 0.0
+        for t in g.things:
+            if (t.flags & info.MF_CORPSE) == 0 or t.removed or info.MI_RAISESTATE[t.type] == 0:
+                continue
+            if math.abs(t.x - (m.x + math.cos(want) * sp)) > 40.0 or math.abs(t.y - (m.y + math.sin(want) * sp)) > 40.0:
+                continue
+            if t.tics != -1:
+                continue
+            # raise it
+            let ts = t.type
+            t.height = info.MI_HEIGHT[ts] + 0.0
+            t.radius = info.MI_RADIUS[ts] + 0.0
+            g.sound(info.sfx_slop, t)
+            g.set_state(t, info.MI_RAISESTATE[ts])
+            t.flags = info.MI_FLAGS[ts]
+            t.health = info.MI_SPAWNHEALTH[ts]
+            t.target = nil
+            face_target(g, m)
+            g.set_state(m, info.S_VILE_HEAL1)
+            return nil
+    a_chase(g, m)
+
+func a_vile_target(g, m):
+    if m.target == nil:
+        return nil
+    face_target(g, m)
+    let f = g.spawn_mobj(m.target.x, m.target.y, info.MT_FIRE, 0.0)
+    f.z = m.target.z
+    m.tracer = f
+    f.target = m
+    f.tracer = m.target
+
+func a_vile_attack(g, m):
+    if m.target == nil:
+        return nil
+    face_target(g, m)
+    if not check_sight(g, m, m.target):
+        return nil
+    g.sound(info.sfx_barexp, m)
+    damage_mobj(g, m.target, m, m, 20)
+    m.target.mz = 1000.0 / info.MI_MASS[m.target.type]
+    let f = m.tracer
+    if f != nil:
+        f.x = m.target.x - math.cos(m.angle) * 24.0
+        f.y = m.target.y - math.sin(m.angle) * 24.0
+        radius_attack(g, f, m, 70.0)
+
+# the flames of the arch-vile follow what they were aimed at
+func a_fire(g, f, name):
+    let dest = f.tracer
+    let src = f.target
+    if dest == nil or src == nil:
+        return nil
+    if not check_sight(g, src, dest):
+        return nil
+    f.x = dest.x + math.cos(src.angle) * 24.0
+    f.y = dest.y + math.sin(src.angle) * 24.0
+    f.z = dest.z
+
 # ---- the dispatcher for the state actions of things ----
 export func run_action(g, m, name):
     if name == "A_Chase":
@@ -719,13 +850,23 @@ export func run_action(g, m, name):
         face_target(g, m)
         if m.target != nil:
             let mo = spawn_missile(g, m, m.target, info.MT_TRACER)
+            mo.x = mo.x + mo.mx
+            mo.y = mo.y + mo.my
             mo.tracer = m.target
-    elif name == "A_Tracer":
-        pass
-    elif name == "A_FatAttack1" or name == "A_FatAttack2" or name == "A_FatAttack3":
+    elif name == "A_SkelWhoosh":
         face_target(g, m)
-        if m.target != nil:
-            spawn_missile(g, m, m.target, info.MT_FATSHOT)
+        g.sound(info.sfx_skeswg, m)
+    elif name == "A_Tracer":
+        a_tracer(g, m)
+    elif name == "A_FatRaise":
+        face_target(g, m)
+        g.sound(info.sfx_manatk, m)
+    elif name == "A_FatAttack1":
+        fat_attack(g, m, 0.19635, 0.19635)
+    elif name == "A_FatAttack2":
+        fat_attack(g, m, -0.19635, -0.39270)
+    elif name == "A_FatAttack3":
+        fat_attack(g, m, -0.098175, 0.098175)
     elif name == "A_BspiAttack":
         face_target(g, m)
         if m.target != nil:
@@ -734,6 +875,30 @@ export func run_action(g, m, name):
         face_target(g, m)
         if m.target != nil:
             spawn_missile(g, m, m.target, info.MT_ROCKET)
+    elif name == "A_SpidRefire":
+        face_target(g, m)
+        if g.rnd() < 10:
+            return nil
+        if m.target == nil or m.target.health <= 0 or not check_sight(g, m, m.target):
+            g.set_state(m, info.MI_SEESTATE[m.type])
+    elif name == "A_PainAttack":
+        face_target(g, m)
+        pain_shoot_skull(g, m, m.angle)
+    elif name == "A_PainDie":
+        m.flags = m.flags & ~info.MF_SOLID
+        pain_shoot_skull(g, m, m.angle + PI / 2.0)
+        pain_shoot_skull(g, m, m.angle + PI)
+        pain_shoot_skull(g, m, m.angle + PI * 1.5)
+    elif name == "A_VileChase":
+        a_vile_chase(g, m)
+    elif name == "A_VileStart":
+        g.sound(info.sfx_vilatk, m)
+    elif name == "A_VileTarget":
+        a_vile_target(g, m)
+    elif name == "A_VileAttack":
+        a_vile_attack(g, m)
+    elif name == "A_StartFire" or name == "A_FireCrackle" or name == "A_Fire":
+        a_fire(g, m, name)
     elif name == "A_Explode":
         a_explode(g, m)
     elif name == "A_Fall":
