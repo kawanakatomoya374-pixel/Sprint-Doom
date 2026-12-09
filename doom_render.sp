@@ -122,6 +122,19 @@ export class Renderer:
         self.nsegs_drawn = 0
         self.bsp(self.lvl.nnodes - 1)
 
+    # the picture is drawn at even columns only (half the work); copy each even column of the 3D view to the next one.
+    # dupfn(fb, width, rows) may be a native implementation supplied by the client.
+    let dupfn = nil
+    func dup_cols(self):
+        if self.dupfn != nil:
+            self.dupfn(self.fb, SW, VH)
+            return nil
+        let fb = self.fb
+        for y in range(VH):
+            let o = y * SW
+            for x in range(0, SW, 2):
+                fb[o + x + 1] = fb[o + x]
+
     func check_box(self, node, c):
         let lvl = self.lvl
         let b = node * 8 + c * 4
@@ -375,7 +388,7 @@ export class Renderer:
         let has_bot = botcols != nil
         let dl = l2 - l1
         let dd = d2 - d1
-        for x in range(xs, xe + 1):
+        for x in range(xs + (xs & 1), xe + 1, 2):
             if filled[x] != 0:
                 continue
             let k = (x + 0.5 - CX) / FOCAL
@@ -479,7 +492,8 @@ export class Renderer:
                     floorclip[x] = yh + 1
             if solid:
                 filled[x] = 1
-                self.left = self.left - 1
+                filled[x + 1] = 1
+                self.left = self.left - 2
 
     # a vertical run of a flat (floor or ceiling) or sky in column x, rows y0..y1
     func flat_col(self, x, y0, y1, hh, flatid, lightnum, sky):
@@ -612,7 +626,7 @@ export class Renderer:
             rowoff = self.fixed * 256
         let inv = 1.0 / scale
         let dz = depth - 2.0
-        for x in range(xs, xe + 1):
+        for x in range(xs + (xs & 1), xe + 1, 2):
             let u = math.floor((x + 0.5 - x1f) * inv)
             if u < 0 or u >= pw:
                 continue
@@ -658,7 +672,7 @@ export class Renderer:
         let cols = p.cols
         for cx in range(p.width):
             let x = x1 + cx
-            if x < 0 or x >= SW:
+            if x < 0 or x >= SW or (x & 1) != 0:
                 continue
             let u = cx
             if flip:

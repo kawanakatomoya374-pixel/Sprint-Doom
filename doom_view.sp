@@ -13,6 +13,7 @@ export func draw_frame(g, rnd, hud):
             let st = pl.psp_state[i]
             if st != 0:
                 rnd.draw_psp(info.SPRNAMES[info.ST_SPRITE[st]], info.ST_FRAME[st], pl.psp_sx[i], pl.psp_sy[i], p.sec, i == 1)
+    rnd.dup_cols()
     hud.draw(g)
     if pl.message != "":
         hud.text(pl.message, 2, 2)

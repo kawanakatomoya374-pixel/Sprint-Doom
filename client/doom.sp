@@ -46,6 +46,7 @@ let w = wad.Wad(reader)
 log("WAD: " .. to_string(w.n) .. " lumps")
 let d = data.Data(w)
 let rnd = render.Renderer(d)
+rnd.dupfn = ipc.dup_cols
 let hud = hudm.Hud(d, rnd.fb)
 let ses = play.Session(w, d, rnd, hud)
 ses.load("E1M1", nil)
