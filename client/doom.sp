@@ -84,33 +84,16 @@ for i in range(256):
     pr[i] = d.playpal[i * 3]
     pg[i] = d.playpal[i * 3 + 1]
     pb[i] = d.playpal[i * 3 + 2]
-let rowbuf = typed.u8(W * 4 * SCALE)
+let pal4 = typed.u8(1024)
 let fb = rnd.fb
 
+for i in range(256):
+    pal4[i * 4] = pb[i]
+    pal4[i * 4 + 1] = pg[i]
+    pal4[i * 4 + 2] = pr[i]
+
 func present():
-    let stride = W * 4
-    for y in range(200):
-        let o = 0
-        let base = y * 320
-        for x in range(320):
-            let v = fb[base + x]
-            let b = pb[v]
-            let gg = pg[v]
-            let r = pr[v]
-            rowbuf[o] = b
-            rowbuf[o + 1] = gg
-            rowbuf[o + 2] = r
-            rowbuf[o + 4] = b
-            rowbuf[o + 5] = gg
-            rowbuf[o + 6] = r
-            rowbuf[stride + o] = b
-            rowbuf[stride + o + 1] = gg
-            rowbuf[stride + o + 2] = r
-            rowbuf[stride + o + 4] = b
-            rowbuf[stride + o + 5] = gg
-            rowbuf[stride + o + 6] = r
-            o = o + 8
-        ipc.shm_put(seg, y * 2 * stride, rowbuf)
+    ipc.shm_blit8(seg, 0, fb, pal4, 320, 200, SCALE)
     conn.send("present\t" .. to_string(win.id))
 
 let keys = {}
