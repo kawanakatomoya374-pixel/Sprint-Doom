@@ -18,6 +18,7 @@ import doom_sound as sound
 import io
 import ipc
 import math
+import gc
 
 func log(s):
     print("[doom] " .. s)
@@ -178,7 +179,7 @@ while running:
     frames += 1
     fps_n += 1
     if now - fps_t >= 2000:
-        log("fps " .. to_string(fps_n * 1000 // (now - fps_t)) .. " tics " .. to_string(run_ticks) .. " pos " .. to_string(math.floor(p.x)) .. "," .. to_string(math.floor(p.y)) .. " ang " .. to_string(math.floor(p.angle * 100)) .. " hp " .. to_string(p.health) .. " ammo " .. to_string(g.pl.ammo[0]) .. " kills " .. to_string(g.pl.kills))
+        log("fps " .. to_string(fps_n * 1000 // (now - fps_t)) .. " tics " .. to_string(run_ticks) .. " pos " .. to_string(math.floor(p.x)) .. "," .. to_string(math.floor(p.y)) .. " ang " .. to_string(math.floor(p.angle * 100)) .. " hp " .. to_string(p.health) .. " ammo " .. to_string(g.pl.ammo[0]) .. " kills " .. to_string(g.pl.kills) .. " heap " .. to_string(gc.stats()["heap_bytes"] // 1024) .. "K")
         fps_n = 0
         fps_t = now
     let spent = psys.ms() - now
