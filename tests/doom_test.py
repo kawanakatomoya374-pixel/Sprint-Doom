@@ -15,7 +15,7 @@ if os.path.exists(fsimg): os.remove(fsimg)
 tool("mkfs", str(size)); tool("put", WAD, "/doom.wad")
 for f in (ser, mon):
     if os.path.exists(f): os.remove(f)
-q = subprocess.Popen(["qemu-system-x86_64", "-m", "256", "-smp", "2", "-drive", "format=raw,file=" + IMG + ",if=ide,index=0",
+q = subprocess.Popen(["qemu-system-x86_64", "-m", "512", "-smp", "2", "-drive", "format=raw,file=" + IMG + ",if=ide,index=0",
                       "-drive", "format=raw,file=" + fsimg + ",if=ide,index=1", "-display", "none", "-vga", "std", "-no-reboot",
                       "-serial", "file:" + ser, "-monitor", "unix:" + mon + ",server,nowait"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 fails = []
@@ -51,9 +51,12 @@ try:
     check(wait_for("[doom] level ready", 240), "E1M1 loaded from the WAD (textures, flats, sprites)")
     check(wait_for("[doom] fps", 120), "the client draws frames")
     shot("a0")
-    for k, n in (("up", 40), ("right", 12), ("up", 40), ("spc", 2), ("ctrl", 6)):
+    for k, n in (("up", 40), ("right", 12), ("up", 40), ("spc", 2)):
         cmd("sendkey " + k)
         for _ in range(n - 1): cmd("sendkey " + k)
+    for k in ("f",):
+        for _ in range(4):
+            cmd("sendkey " + k + " 400"); time.sleep(0.6)
     shot("a1")
     time.sleep(3)
     shot("a2")
@@ -62,7 +65,7 @@ try:
     pos = re.findall(r"pos (-?\d+),(-?\d+) ang (\d+)", log())
     check(len(set(pos)) > 3 and pos[-1][:2] != pos[0][:2], "keys sent through the monitor move and turn the player")
     ammo = re.findall(r"ammo (\d+)", log())
-    check(len(ammo) > 1 and int(ammo[-1]) < 50, "ctrl fires the pistol (ammo goes down)")
+    check(len(ammo) > 1 and int(ammo[-1]) < 50, "F fires the pistol (ammo goes down)")
     check(bool(fps) and max(map(int, fps)) >= 5, "at least 5 frames a second under QEMU (no KVM)")
 finally:
     if s: 

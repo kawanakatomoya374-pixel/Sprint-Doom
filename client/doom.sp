@@ -93,6 +93,7 @@ func present():
     conn.send("present\t" .. to_string(win.id))
 
 let keys = {}
+let tap = {}          # a key pressed and released between two frames still counts for the next tic
 let cmd = game.Cmd()
 let running = true
 let frames = 0
@@ -104,6 +105,8 @@ while running:
     for e in win.poll():
         if e.type == "scan":
             keys[to_string(e.code)] = e.down
+            if e.down:
+                tap[to_string(e.code)] = true
         elif e.type == "close":
             running = false
     if keys["1"] == true:
@@ -114,33 +117,34 @@ while running:
     while now - last_tic >= 28 and nt < 4:
         last_tic += 28
         nt += 1
-        let run = keys["42"] == true or keys["54"] == true
+        let run = (keys["42"] == true or tap["42"] == true) or (keys["54"] == true or tap["54"] == true)
         let fwd = 0
         let side = 0
         let turn = 0.0
-        if keys["328"] == true or keys["17"] == true:
+        if (keys["328"] == true or tap["328"] == true) or (keys["17"] == true or tap["17"] == true):
             fwd = fwd + (50 if run else 25)
-        if keys["336"] == true or keys["31"] == true:
+        if (keys["336"] == true or tap["336"] == true) or (keys["31"] == true or tap["31"] == true):
             fwd = fwd - (50 if run else 25)
-        if keys["30"] == true:
+        if (keys["30"] == true or tap["30"] == true):
             side = side - (40 if run else 24)
-        if keys["32"] == true:
+        if (keys["32"] == true or tap["32"] == true):
             side = side + (40 if run else 24)
-        if keys["331"] == true:
+        if (keys["331"] == true or tap["331"] == true):
             turn = turn + (0.1222 if run else 0.0611)
-        if keys["333"] == true:
+        if (keys["333"] == true or tap["333"] == true):
             turn = turn - (0.1222 if run else 0.0611)
         cmd.forward = fwd
         cmd.side = side
         cmd.turn = turn
-        cmd.use = keys["57"] == true or keys["18"] == true
-        cmd.fire = keys["29"] == true or keys["45"] == true
+        cmd.use = (keys["57"] == true or tap["57"] == true) or (keys["18"] == true or tap["18"] == true)
+        cmd.fire = (keys["29"] == true or tap["29"] == true) or (keys["33"] == true or tap["33"] == true)
         cmd.weapon = 0
         for wk in range(2, 9):
-            if keys[to_string(wk)] == true:
+            if keys[to_string(wk)] == true or tap[to_string(wk)] == true:
                 cmd.weapon = wk - 1
         g.tick(cmd)
         run_ticks += 1
+        tap = {}
     if now - last_tic >= 28 * 4:
         last_tic = now
     let p = g.player
