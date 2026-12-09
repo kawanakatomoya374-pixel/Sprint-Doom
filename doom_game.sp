@@ -75,6 +75,7 @@ export class Game:
     let exit_level = 0     # 1 normal exit, 2 secret exit
     let secrets_total = 0
     let hitline = -1
+    let sndq = nil
     let dat_ref = nil
     let tic = 0
     let message = ""
@@ -100,6 +101,7 @@ export class Game:
         self.things = []
         self.movers = []
         self.moved = {}
+        self.sndq = []
         self.pl = weapon.Player()
         self.cmd = Cmd()
         self.build_adjacency()
@@ -397,6 +399,11 @@ export class Game:
         let p = self.player
         if p.sec == sec and p.health > 0 and p.height > gap:
             ai.damage_mobj(self, p, nil, nil, dmg)
+
+    # a sound for the mixer: `origin` is the thing that makes it (the player and nil: heard in the middle)
+    func sound(self, id, origin):
+        if id > 0:
+            self.sndq.append([id, origin if origin != self.player else nil])
 
     # ---- random numbers (0..255) ----
     func rnd(self):

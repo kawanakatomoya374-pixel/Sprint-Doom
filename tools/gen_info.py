@@ -77,5 +77,15 @@ for lst, pre in ((mobjs, ""), (states, ""), (sprites, "")):
     for i, n in enumerate(lst):
         o.append("export const %s = %d" % (n, i))
 for i, n in enumerate(sfx): o.append("export const %s = %d" % (n, i))
+# the sound table of sounds.c: lump names ("DS" + name) and the sounds that borrow another one
+sc = rd("sounds.c")
+sm = re.search(r"sfxinfo_t\s+S_sfx\[\]\s*=\s*\{(.*?)\n\};", sc, re.S)
+names, links = [], []
+for m in re.finditer(r'\{\s*"(\w+)"\s*,\s*(?:true|false)\s*,\s*(\d+)\s*,\s*(0|&S_sfx\[(\w+)\])', sm.group(1)):
+    names.append(m.group(1))
+    links.append(sym[m.group(4)] if m.group(4) else 0)
+assert len(names) == len(sfx), (len(names), len(sfx))
+o.append("export let SFXNAMES = [" + ", ".join('"%s"' % n for n in names) + "]")
+o.append("export let SFXLINK = typed.i32(" + arr(links) + ")")
 open(out, "w").write("\n".join(o) + "\n")
 print("states", len(states), "mobjs", len(mobjs), "sprites", len(sprites), "sfx", len(sfx), "actions", len(actions))

@@ -75,6 +75,22 @@ export func check_sight(g, a, b):
         return false
     return ray_block(g, a.x, a.y, a.z + a.height * 0.75, b.x, b.y, b.z + b.height * 0.75) >= 1.0
 
+export class Spot:
+    let x = 0.0
+    let y = 0.0
+    func init(self, x, y):
+        self.x = x
+        self.y = y
+
+# a point on the sector's edge, where a door or a lift is heard
+export func sec_spot(g, sec):
+    let lvl = g.lvl
+    for li in g.sec_lines[sec]:
+        let a = lvl.ld_v1[li]
+        let b = lvl.ld_v2[li]
+        return Spot((lvl.vx[a] + lvl.vx[b]) * 0.5, (lvl.vy[a] + lvl.vy[b]) * 0.5)
+    return nil
+
 export func dist(a, b):
     let dx = b.x - a.x
     let dy = b.y - a.y
@@ -147,6 +163,15 @@ func a_look(g, m):
     if not see:
         if not look_for_players(g, m, false):
             return nil
+    let ss = info.MI_SEESOUND[m.type]
+    if ss == info.sfx_posit1 or ss == info.sfx_posit2 or ss == info.sfx_posit3:
+        ss = info.sfx_posit1 + g.rnd() % 3
+    elif ss == info.sfx_bgsit1 or ss == info.sfx_bgsit2:
+        ss = info.sfx_bgsit1 + g.rnd() % 2
+    if m.type == info.MT_SPIDER or m.type == info.MT_CYBORG:
+        g.sound(ss, nil)
+    else:
+        g.sound(ss, m)
     if info.MI_SEESTATE[m.type] != 0:
         g.set_state(m, info.MI_SEESTATE[m.type])
 
@@ -342,6 +367,7 @@ func a_chase(g, m):
         new_chase_dir(g, m)
         return nil
     if info.MI_MELEESTATE[m.type] != 0 and check_melee_range(g, m):
+        g.sound(info.MI_ATTACKSOUND[m.type], m)
         g.set_state(m, info.MI_MELEESTATE[m.type])
         return nil
     if info.MI_MISSILESTATE[m.type] != 0 and m.movecount == 0 and check_missile_range(g, m):
@@ -351,6 +377,8 @@ func a_chase(g, m):
     m.movecount = m.movecount - 1
     if m.movecount < 0 or not p_move(g, m):
         new_chase_dir(g, m)
+    if info.MI_ACTIVESOUND[m.type] != 0 and g.rnd() < 3:
+        g.sound(info.MI_ACTIVESOUND[m.type], m)
 
 # ---- shooting ----
 # the slope of the first shootable thing near the line of fire: [slope, thing] (thing nil: nothing)
@@ -461,6 +489,7 @@ func explode_missile(g, m):
     m.mx = 0.0
     m.my = 0.0
     m.mz = 0.0
+    g.sound(info.MI_DEATHSOUND[m.type], m)
     g.set_state(m, info.MI_DEATHSTATE[m.type])
     m.tics = m.tics - (g.rnd() & 3)
     if m.tics < 1:
@@ -482,6 +511,7 @@ export func launch(g, src, mt, ang, slope):
     m.tics = m.tics - (g.rnd() & 3)
     if m.tics < 1:
         m.tics = 1
+    g.sound(info.MI_SEESOUND[mt], m)
     # a first quarter step, so that a point-blank shot does not start inside the wall
     m.x = m.x + m.mx * 0.5
     m.y = m.y + m.my * 0.5
@@ -505,6 +535,7 @@ func spawn_missile(g, src, dest, mt):
 # ---- the attack actions ----
 func a_pos_attack(g, m, shots, mult):
     face_target(g, m)
+    g.sound(info.sfx_pistol if shots == 1 and m.type != info.MT_CHAINGUY else info.sfx_shotgn, m)
     let a = aim(g, m, m.angle, MISSILERANGE)
     for k in range(shots):
         let ang = m.angle + (g.rnd() - g.rnd()) * 0.0015
@@ -516,6 +547,8 @@ func melee_or_missile(g, m, dmg_n, dmg_mult, mt):
     if t == nil:
         return nil
     if check_melee_range(g, m):
+        if mt == info.MT_TROOPSHOT or mt == info.MT_BRUISERSHOT:
+            g.sound(info.sfx_claw, m)
         damage_mobj(g, t, m, m, ((g.rnd() % dmg_n) + 1) * dmg_mult)
         return nil
     if mt >= 0:
@@ -526,6 +559,7 @@ func a_skull_attack(g, m):
     if t == nil:
         return nil
     m.flags = m.flags | info.MF_SKULLFLY
+    g.sound(info.MI_ATTACKSOUND[m.type], m)
     face_target(g, m)
     m.mx = math.cos(m.angle) * 20.0
     m.my = math.sin(m.angle) * 20.0
@@ -591,6 +625,8 @@ export func damage_mobj(g, target, inflictor, source, damage):
                 g.pl.armortype = 0
             g.pl.armor = g.pl.armor - saved
             damage = damage - saved
+        if g.pl.damagecount == 0:
+            g.sound(info.sfx_plpain, nil)
         g.pl.damagecount = g.pl.damagecount + damage
         if g.pl.damagecount > 100:
             g.pl.damagecount = 100
@@ -702,8 +738,25 @@ export func run_action(g, m, name):
         a_explode(g, m)
     elif name == "A_Fall":
         m.flags = m.flags & ~info.MF_SOLID
-    elif name == "A_Pain" or name == "A_Scream" or name == "A_XScream" or name == "A_PlayerScream":
-        pass
+    elif name == "A_Pain":
+        g.sound(info.MI_PAINSOUND[m.type], m)
+    elif name == "A_Scream":
+        let ds = info.MI_DEATHSOUND[m.type]
+        if ds == info.sfx_podth1 or ds == info.sfx_podth2 or ds == info.sfx_podth3:
+            ds = info.sfx_podth1 + g.rnd() % 3
+        elif ds == info.sfx_bgdth1 or ds == info.sfx_bgdth2:
+            ds = info.sfx_bgdth1 + g.rnd() % 2
+        g.sound(ds, nil if m.type == info.MT_SPIDER or m.type == info.MT_CYBORG else m)
+    elif name == "A_XScream":
+        g.sound(info.sfx_slop, m)
+    elif name == "A_PlayerScream":
+        g.sound(info.sfx_pldeth if m.health > -50 else info.sfx_pdiehi, m)
+    elif name == "A_Hoof":
+        g.sound(info.sfx_hoof, m)
+        a_chase(g, m)
+    elif name == "A_Metal" or name == "A_BabyMetal":
+        g.sound(info.sfx_metal if name == "A_Metal" else info.sfx_bspwlk, m)
+        a_chase(g, m)
     elif name == "A_BossDeath":
         g.boss_death(m)
     else:

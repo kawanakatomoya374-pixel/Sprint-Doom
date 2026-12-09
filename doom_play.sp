@@ -30,6 +30,7 @@ export class Session:
     let nextmap = nil
     let stats = nil
     let restarts = 0
+    let snd = nil           # a doom_sound.Sound, or nil for a silent game
 
     func init(self, w, d, rnd, hud):
         self.w = w
@@ -51,6 +52,7 @@ export class Session:
     func tick(self, cmd):
         if self.mode == "play":
             self.g.tick(cmd)
+            self.flush_sounds()
             if self.g.restart:
                 self.restarts = self.restarts + 1
                 self.load(self.map, nil)
@@ -67,6 +69,14 @@ export class Session:
                     self.load("E1M1", nil)
                 else:
                     self.load(self.nextmap, self.g)
+
+    func flush_sounds(self):
+        let g = self.g
+        if self.snd != nil:
+            let p = g.player
+            for e in g.sndq:
+                self.snd.start(e[0], e[1], p.x, p.y, p.angle)
+        g.sndq = []
 
     func pct(self, a, b):
         if b <= 0:

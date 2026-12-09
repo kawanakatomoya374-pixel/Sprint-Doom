@@ -275,6 +275,7 @@ func add_mover(g, m):
     g.active[m.sec] = m
 
 func spawn_door(g, sec, typ, speed):
+    g.sound((info.sfx_bdopn if speed > 4.0 else info.sfx_doropn) if typ != 2 else (info.sfx_bdcls if speed > 4.0 else info.sfx_dorcls), ai.sec_spot(g, sec))
     let m = Mover()
     m.kind = "door"
     m.sec = sec
@@ -368,6 +369,7 @@ func spawn_ceil(g, sec, typ, speed):
 
 func spawn_plat(g, sec, typ, speed):
     let lvl = g.lvl
+    g.sound(info.sfx_pstart, ai.sec_spot(g, sec))
     let m = Mover()
     m.kind = "plat"
     m.sec = sec
@@ -560,6 +562,7 @@ func teleport(g, line, mo):
         mo.mz = 0.0
         let f2 = g.spawn_mobj(t.x + math.cos(t.angle) * 20.0, t.y + math.sin(t.angle) * 20.0, info.MT_TFOG, 0.0)
         f2.z = mo.z
+        g.sound(info.sfx_telept, f2)
         if mo == g.player:
             g.viewz = mo.z + 41.0
             mo.mz = 0.0
@@ -606,6 +609,8 @@ export func activate(g, line, mo, how):
     let ok = do_special(g, line, mo, e)
     if not ok:
         return false
+    if trig == S1 or trig == SR or trig == G1 or trig == GR:
+        g.sound(info.sfx_swtchx if e[1] == A_EXIT else info.sfx_swtchn, ai.sec_spot(g, lvl.sd_sec[lvl.ld_s0[line]]))
     let repeat = trig == SR or trig == WR or trig == GR or trig == DR
     if trig == S1 or trig == SR:
         flip_switch(g, line, repeat)

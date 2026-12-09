@@ -17,6 +17,7 @@ for f in (ser, mon):
     if os.path.exists(f): os.remove(f)
 q = subprocess.Popen(["qemu-system-x86_64", "-m", "512", "-smp", "2", "-drive", "format=raw,file=" + IMG + ",if=ide,index=0",
                       "-drive", "format=raw,file=" + fsimg + ",if=ide,index=1", "-display", "none", "-vga", "std", "-no-reboot",
+                      "-audiodev", "wav,id=snd0,path=" + os.path.join(OUT, "doom.wav"), "-device", "AC97,audiodev=snd0",
                       "-serial", "file:" + ser, "-monitor", "unix:" + mon + ",server,nowait"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 fails = []
 def check(c, what):
@@ -66,6 +67,13 @@ try:
     check(len(set(pos)) > 3 and pos[-1][:2] != pos[0][:2], "keys sent through the monitor move and turn the player")
     ammo = re.findall(r"ammo (\d+)", log())
     check(len(ammo) > 1 and int(ammo[-1]) < 50, "F fires the pistol (ammo goes down)")
+    check("[doom] sound: on" in log(), "the sound server answered and the client mixes into it")
+    try:
+        raw = open(os.path.join(OUT, "doom.wav"), "rb").read()[44:]
+        loud = sum(1 for i in range(0, len(raw) - 1, 2) if raw[i] or raw[i + 1] not in (0, 255))
+    except OSError:
+        loud = 0
+    check(loud > 1000, "the sound card played the effects (%d non-silent samples)" % loud)
     check(bool(fps) and max(map(int, fps)) >= 5, "at least 5 frames a second under QEMU (no KVM)")
 finally:
     if s: 

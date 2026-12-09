@@ -239,25 +239,30 @@ func weapon_action(g, i, name):
         let a = ai.aim(g, p, ang, ai.MELEERANGE)
         ai.line_attack(g, p, ang, ai.MELEERANGE, a[0], dmg)
         if a[1] != nil:
+            g.sound(info.sfx_punch, nil)
             p.angle = math.atan2(a[1].y - p.y, a[1].x - p.x)
     elif name == "A_Saw":
         let dmg = 2 * ((g.rnd() % 10) + 1)
         let ang = p.angle + (g.rnd() - g.rnd()) * 0.000383
         let a = ai.aim(g, p, ang, ai.MELEERANGE + 1.0)
         ai.line_attack(g, p, ang, ai.MELEERANGE + 1.0, a[0], dmg)
+        g.sound(info.sfx_sawhit if a[1] != nil else info.sfx_sawful, nil)
         if a[1] != nil:
             p.angle = math.atan2(a[1].y - p.y, a[1].x - p.x)
     elif name == "A_FirePistol":
+        g.sound(info.sfx_pistol, nil)
         use_ammo(pl, 1)
         set_psp(g, 1, W_FLASH[WP_PISTOL])
         gun_shot(g, pl.refire == 0, bullet_slope(g))
     elif name == "A_FireShotgun":
+        g.sound(info.sfx_shotgn, nil)
         use_ammo(pl, 1)
         set_psp(g, 1, W_FLASH[WP_SHOTGUN])
         let sl = bullet_slope(g)
         for k in range(7):
             gun_shot(g, false, sl)
     elif name == "A_FireShotgun2":
+        g.sound(info.sfx_dshtgn, nil)
         use_ammo(pl, 2)
         set_psp(g, 1, W_FLASH[WP_SUPERSHOTGUN])
         let sl = bullet_slope(g)
@@ -268,6 +273,7 @@ func weapon_action(g, i, name):
     elif name == "A_FireCGun":
         if pl.ammo[0] <= 0:
             return nil
+        g.sound(info.sfx_pistol, nil)
         use_ammo(pl, 1)
         set_psp(g, 1, W_FLASH[WP_CHAINGUN] + pl.psp_state[0] - info.S_CHAIN1)
         gun_shot(g, pl.refire == 0, bullet_slope(g))
@@ -286,6 +292,15 @@ func weapon_action(g, i, name):
         use_ammo(pl, 40)
         let a = ai.aim(g, p, p.angle, 1024.0)
         ai.launch(g, p, info.MT_BFG, p.angle, a[0])
+    elif name == "A_BFGsound":
+        g.sound(info.sfx_bfg, nil)
+    elif name == "A_OpenShotgun2":
+        g.sound(info.sfx_dbopn, nil)
+    elif name == "A_LoadShotgun2":
+        g.sound(info.sfx_dbload, nil)
+    elif name == "A_CloseShotgun2":
+        g.sound(info.sfx_dbcls, nil)
+        weapon_action(g, i, "A_ReFire")
     elif name == "A_CheckReload":
         pass
     else:
@@ -549,4 +564,10 @@ export func touch_special(g, t):
     if msg != "":
         pl.message = msg
     pl.bonuscount = pl.bonuscount + 6
+    if s == info.SPR_SHOT or s == info.SPR_SGN2 or s == info.SPR_MGUN or s == info.SPR_LAUN or s == info.SPR_PLAS or s == info.SPR_BFUG or s == info.SPR_CSAW:
+        g.sound(info.sfx_wpnup, nil)
+    elif s == info.SPR_SOUL or s == info.SPR_MEGA or s == info.SPR_PSTR or s == info.SPR_PINV or s == info.SPR_PINS or s == info.SPR_SUIT:
+        g.sound(info.sfx_getpow, nil)
+    else:
+        g.sound(info.sfx_itemup, nil)
     return true

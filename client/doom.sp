@@ -14,6 +14,7 @@ import doom_game as game
 import doom_hud as hudm
 import doom_view as view
 import doom_play as play
+import doom_sound as sound
 import io
 import ipc
 import math
@@ -48,6 +49,27 @@ let rnd = render.Renderer(d)
 let hud = hudm.Hud(d, rnd.fb)
 let ses = play.Session(w, d, rnd, hud)
 ses.load("E1M1", nil)
+# sound: the server is optional (a machine without an AC'97 card plays silently)
+let audio = nil
+let aseg = nil
+let aslot = 0
+let audio_t = psys.ms()
+func open_audio():
+    for i in range(100):
+        let pid = ipc.lookup("audio")
+        if pid != nil:
+            ipc.send(pid, "info")
+            let r = ipc.recv().split("\t")
+            if r[0] == "ok":
+                return pid
+            return nil
+        psys.sleep_ms(10)
+    return nil
+audio = open_audio()
+if audio != nil:
+    ses.snd = sound.Sound(w)
+    aseg = ipc.shm_create(8 * 65536)
+log("sound: " .. ("on" if audio != nil else "off"))
 log("level ready in " .. to_string(psys.ms() - t0) .. " ms, " .. to_string(reader.bytes_read) .. " bytes read from the WAD")
 
 let conn = guiclient.connect()
@@ -150,6 +172,16 @@ while running:
     let p = g.player
     ses.draw()
     present()
+    if audio != nil:
+        let nn = (now - audio_t) * 48
+        audio_t = now
+        if nn > 12000:
+            nn = 12000
+        if nn > 0:
+            let blk = ses.snd.mix(nn)
+            ipc.shm_put(aseg[1], aslot * 65536, blk)
+            ipc.send(audio, "pcm\t" .. to_string(aseg[0]) .. "\t" .. to_string(aslot * 65536) .. "\t" .. to_string(nn * 4))
+            aslot = (aslot + 1) % 8
     frames += 1
     fps_n += 1
     if now - fps_t >= 2000:
