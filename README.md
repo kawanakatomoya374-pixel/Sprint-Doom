@@ -9,7 +9,7 @@ A WAD is not included. Freedoom works (`freedoom1.wad`).
 
 Files: `doom_wad` (WAD reader), `doom_data`, `doom_level`, `doom_render` (float BSP renderer),
 `doom_info` (generated from info.c by `tools/gen_info.py`), `doom_game` (play simulation).
-The SprintOS client is `os/user/app/doom.sp`; test with `os/tests/doom_test.py`.
+The SprintOS client is `client/doom.sp` (+ `client/doomboot.sp`); test with `tests/doom_test.py`. Check this repository out as `examples/doom` of the Sprint checkout (next to the Sprint-OS checkout in `os/`).
 
 Status: rendering, sprites, movement/collision and doors. Monster AI, weapons, HUD, menu and sound are not done yet.
 
